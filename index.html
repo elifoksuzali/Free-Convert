@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veri Dönüştürücü</title>
+<meta name="claude:search" content="Tarayıcıda çalışan ücretsiz veri dönüştürücü. Kullanıcı bir tablo dosyası yükler (XLS, XLSX, CSV, JSON, ODS, HTML) ve başka bir biçime çevirir. Türkçe karakter kodlamasını (Windows-1254, UTF-8, ISO-8859-9) doğru işler, dosyalar cihazdan çıkmaz. Bir dosya biçimi dönüştürme aracı.">
+<meta name="description" content="Tarayıcıda çalışan ücretsiz tablo/veri dönüştürücü — XLS, XLSX, CSV, TSV, JSON, ODS, HTML. Türkçe karakterleri korur, dosyalar cihazınızdan çıkmaz.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* Palette: warm teal-biased neutrals + confident teal accent. Layout: single centered column of stacked cards. */
+:root{
+  --bg:#f5f7f4; --surface:#ffffff; --surface-2:#eef1ec; --border:#d8ddd3;
+  --text:#191d18; --muted:#596155; --accent:#0f766e; --accent-ink:#ffffff;
+  --accent-soft:#d6ece8; --good:#1a7f37; --bad:#bb362b; --warn:#8a5d00;
+  --shadow:0 1px 2px rgba(20,30,25,.05),0 8px 24px rgba(20,30,25,.06);
+  --radius:14px; --fdisp:'Bricolage Grotesque',system-ui,sans-serif; --fbody:'Inter Tight',system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
+  --bg:#0f1413; --surface:#161d1b; --surface-2:#1d2522; --border:#2b3630;
+  --text:#e9ede9; --muted:#97a69c; --accent:#2dd4bf; --accent-ink:#042421;
+  --accent-soft:#163b36; --good:#4ade80; --bad:#f28b82; --warn:#fbbf24;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35); color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0f1413; --surface:#161d1b; --surface-2:#1d2522; --border:#2b3630;
+  --text:#e9ede9; --muted:#97a69c; --accent:#2dd4bf; --accent-ink:#042421;
+  --accent-soft:#163b36; --good:#4ade80; --bad:#f28b82; --warn:#fbbf24;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35); color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--fbody);line-height:1.5;
+  -webkit-font-smoothing:antialiased;padding:clamp(16px,4vw,40px) 16px 64px}
+.wrap{max-width:940px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+header{display:flex;flex-direction:column;gap:6px;margin-bottom:4px}
+h1{font-family:var(--fdisp);font-weight:700;font-size:clamp(28px,5vw,40px);margin:0;letter-spacing:-.02em;text-wrap:balance}
+.lead{color:var(--muted);font-size:16px;max-width:60ch}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow);padding:clamp(18px,3vw,26px)}
+.card h2{font-family:var(--fdisp);font-weight:600;font-size:15px;letter-spacing:.04em;
+  text-transform:uppercase;color:var(--muted);margin:0 0 16px}
+.step{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;
+  background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600;margin-inline-end:8px;font-family:var(--fbody)}
+
+/* Drop zone */
+#drop{border:2px dashed var(--border);border-radius:12px;padding:34px 20px;text-align:center;
+  cursor:pointer;transition:border-color .15s,background .15s;background:var(--surface-2)}
+#drop:hover,#drop.over{border-color:var(--accent);background:var(--accent-soft)}
+#drop .big{font-family:var(--fdisp);font-weight:600;font-size:19px}
+#drop .sub{color:var(--muted);font-size:14px;margin-top:6px}
+#drop .types{color:var(--muted);font-size:12.5px;margin-top:10px;letter-spacing:.02em}
+
+/* File list */
+#files{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+#files li{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);
+  border-radius:10px;background:var(--surface-2);font-size:14px}
+#files .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+#files .meta{color:var(--muted);font-size:12.5px;white-space:nowrap}
+#files button.sel{background:transparent;border:1px solid var(--border);color:var(--muted);
+  border-radius:8px;padding:4px 10px;font-size:12.5px;cursor:pointer;font-family:inherit}
+#files li.active{border-color:var(--accent)}
+#files li.active .nm{color:var(--accent)}
+#files .dl{background:var(--good);color:#fff;border:none;border-radius:8px;padding:5px 12px;
+  font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;text-decoration:none}
+#files .state{font-size:12.5px;font-weight:600}
+#files .x{background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;line-height:1;padding:0 4px}
+
+/* Controls grid */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:13px;font-weight:600;color:var(--text)}
+.field .hint{font-size:12px;color:var(--muted)}
+select,input[type=text]{font-family:inherit;font-size:14px;padding:9px 11px;border:1px solid var(--border);
+  border-radius:9px;background:var(--surface);color:var(--text);width:100%}
+select:focus,input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+
+/* Preview */
+#previewBox{overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+table.prev{border-collapse:collapse;font-size:13px;min-width:100%}
+table.prev th,table.prev td{border:1px solid var(--border);padding:6px 10px;text-align:start;
+  white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+table.prev th{background:var(--surface-2);font-weight:600;position:sticky;top:0}
+table.prev tr:nth-child(even) td{background:var(--surface-2)}
+.prev-note{font-size:12.5px;color:var(--muted);margin-top:8px}
+
+/* Buttons + status */
+.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+button.primary{font-family:var(--fdisp);font-weight:600;font-size:16px;background:var(--accent);
+  color:var(--accent-ink);border:none;border-radius:11px;padding:13px 26px;cursor:pointer;transition:filter .15s}
+button.primary:hover{filter:brightness(1.07)}
+button.primary:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{font-family:inherit;font-weight:500;font-size:14px;background:transparent;color:var(--muted);
+  border:1px solid var(--border);border-radius:10px;padding:11px 16px;cursor:pointer}
+.msg{font-size:14px;padding:11px 14px;border-radius:10px;display:none}
+.msg.show{display:block}
+.msg.ok{background:var(--accent-soft);color:var(--accent)}
+.msg.err{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.msg.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.hidden{display:none!important}
+footer{color:var(--muted);font-size:13px;line-height:1.7;text-align:center;margin-top:8px}
+footer b{color:var(--text);font-weight:600}
+a{color:var(--accent)}
+.badge{display:inline-block;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:600;
+  padding:2px 9px;border-radius:999px;margin-inline-start:8px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Veri Dönüştürücü <span class="badge">çevrimdışı · ücretsiz</span></h1>
+    <p class="lead">Tablo dosyanızı yükleyin, hedef biçimi seçin, indirin. Türkçe karakterler korunur.
+    Dosyalar tarayıcınızda işlenir — <b>hiçbir yere gönderilmez.</b></p>
+  </header>
+
+  <!-- 1. Upload -->
+  <section class="card">
+    <h2><span class="step">1</span>Dosya yükle</h2>
+    <div id="drop" tabindex="0" role="button" aria-label="Dosya seç veya sürükle">
+      <div class="big">Dosyaları buraya sürükleyin</div>
+      <div class="sub">veya tıklayıp seçin · birden fazla dosya olabilir</div>
+      <div class="types">XLS · XLSX · XLSM · XLSB · ODS · CSV · TSV · TXT · JSON · HTML</div>
+    </div>
+    <input id="fileInput" type="file" multiple class="hidden"
+      accept=".xls,.xlsx,.xlsm,.xlsb,.ods,.csv,.tsv,.txt,.tab,.json,.htm,.html,.dbf,.prn">
+    <ul id="files"></ul>
+  </section>
+
+  <!-- 2. Settings -->
+  <section class="card hidden" id="settingsCard">
+    <h2><span class="step">2</span>Dönüştürme ayarları</h2>
+    <div class="grid">
+      <div class="field">
+        <label for="target">Hedef biçim</label>
+        <select id="target">
+          <option value="xlsx">Excel çalışma kitabı (.xlsx)</option>
+          <option value="xls">Eski Excel (.xls)</option>
+          <option value="csv">CSV (.csv)</option>
+          <option value="tsv">Sekmeyle ayrılmış (.tsv)</option>
+          <option value="json">JSON (.json)</option>
+          <option value="html">HTML tablo (.html)</option>
+          <option value="ods">OpenDocument (.ods)</option>
+        </select>
+        <span class="hint">Neyi neye çevireceğinizi buradan seçin.</span>
+      </div>
+      <div class="field">
+        <label for="enc">Kaynak karakter kodlaması</label>
+        <select id="enc">
+          <option value="auto">Otomatik algıla (önerilen)</option>
+          <option value="utf-8">UTF-8</option>
+          <option value="windows-1254">Windows-1254 (Türkçe)</option>
+          <option value="iso-8859-9">ISO-8859-9 (Türkçe)</option>
+          <option value="windows-1252">Windows-1252 (Batı Avrupa)</option>
+        </select>
+        <span class="hint">Önizlemede Türkçe harfler bozuksa buradan değiştirin.</span>
+      </div>
+      <div class="field" id="sheetField">
+        <label for="sheet">Çalışma sayfası</label>
+        <select id="sheet"></select>
+        <span class="hint" id="sheetHint">Tek tabloya çevirirken bu sayfa kullanılır.</span>
+      </div>
+      <div class="field" id="delimField">
+        <label for="delim">CSV ayırıcı</label>
+        <select id="delim">
+          <option value=";">Noktalı virgül ( ; ) — Excel Türkçe</option>
+          <option value=",">Virgül ( , ) — standart CSV</option>
+        </select>
+        <span class="hint">Türkçe Excel noktalı virgülle açar. UTF-8 BOM eklenir.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Preview -->
+  <section class="card hidden" id="previewCard">
+    <h2><span class="step">3</span>Önizleme <span id="prevFile" style="text-transform:none;letter-spacing:0;color:var(--text);font-weight:600"></span></h2>
+    <div id="previewBox"></div>
+    <div class="prev-note" id="prevNote"></div>
+  </section>
+
+  <!-- 4. Convert -->
+  <section class="card hidden" id="convertCard">
+    <div class="actions">
+      <button class="primary" id="convertBtn">Dönüştür ve indir</button>
+      <button class="ghost" id="clearBtn">Temizle</button>
+    </div>
+    <div class="msg" id="msg" style="margin-top:14px"></div>
+  </section>
+
+  <footer>
+    <b>Gizli:</b> dosyalarınız sunucuya yüklenmez, her şey bu sayfada (tarayıcınızda) yapılır.<br>
+    Türkçe karakterler mi bozuk görünüyor? 2. adımda kaynak kodlamayı <b>Windows-1254</b> yapıp önizlemeyi kontrol edin.<br>
+    <span style="font-size:12px">SheetJS ile çalışır · tamamen istemci taraflı</span>
+  </footer>
+</div>
+
+<script>
+"use strict";
+(function(){
+  const $ = id => document.getElementById(id);
+  const drop = $('drop'), fileInput = $('fileInput'), filesUl = $('files');
+  const settingsCard=$('settingsCard'), previewCard=$('previewCard'), convertCard=$('convertCard');
+  const targetSel=$('target'), encSel=$('enc'), sheetSel=$('sheet'), delimSel=$('delim');
+  const sheetField=$('sheetField'), delimField=$('delimField'), prevBox=$('previewBox');
+  const prevNote=$('prevNote'), prevFile=$('prevFile'), msg=$('msg');
+  const convertBtn=$('convertBtn'), clearBtn=$('clearBtn');
+
+  const TEXT_EXT = ['csv','tsv','txt','tab','json','htm','html','prn'];
+  const SINGLE_TABLE = ['csv','tsv','json','html']; // formats that hold one sheet
+  let items = [];        // {file, ext, buf, wb, sheetNames, error}
+  let activeIdx = 0;
+
+  function ext(name){ const m=/\.([^.]+)$/.exec(name.toLowerCase()); return m?m[1]:''; }
+  function fmtSize(n){ return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB'; }
+  function show(el){ el.classList.remove('hidden'); }
+  function hide(el){ el.classList.add('hidden'); }
+  function setMsg(text,kind){ msg.textContent=text; msg.className='msg show '+(kind||'ok'); }
+  function clearMsg(){ msg.className='msg'; }
+
+  // ---- Encoding ----
+  function decodeText(buf, enc){
+    const bytes = new Uint8Array(buf);
+    if(enc==='auto'){
+      try { return new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,''); }
+      catch(e){
+        try { return new TextDecoder('windows-1254').decode(bytes); }
+        catch(e2){ return new TextDecoder('windows-1252').decode(bytes); }
+      }
+    }
+    try { return new TextDecoder(enc).decode(bytes).replace(/^\uFEFF/,''); }
+    catch(e){ return new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/,''); }
+  }
+  // SheetJS codepage for binary (.xls) reads
+  function codepageFor(enc){
+    switch(enc){
+      case 'windows-1254': return 1254;
+      case 'iso-8859-9':   return 28599;
+      case 'windows-1252': return 1252;
+      case 'utf-8':        return 65001;
+      default:             return undefined; // auto -> let SheetJS decide
+    }
+  }
+
+  // ---- Parse one file into a SheetJS workbook ----
+  function parse(item){
+    const e = item.ext, enc = encSel.value;
+    item.error = null;
+    try {
+      if(e==='json'){
+        const txt = decodeText(item.buf, enc);
+        const data = JSON.parse(txt);
+        let ws;
+        if(Array.isArray(data)){
+          ws = (data.length && typeof data[0]==='object' && !Array.isArray(data[0]))
+            ? XLSX.utils.json_to_sheet(data)
+            : XLSX.utils.aoa_to_sheet(data.map(r=>Array.isArray(r)?r:[r]));
+        } else if(data && typeof data==='object'){
+          ws = XLSX.utils.json_to_sheet([data]);
+        } else {
+          ws = XLSX.utils.aoa_to_sheet([[data]]);
+        }
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Sayfa1');
+        item.wb = wb;
+      } else if(e==='html' || e==='htm'){
+        const txt = decodeText(item.buf, enc);
+        const doc = new DOMParser().parseFromString(txt,'text/html');
+        const tables = doc.querySelectorAll('table');
+        if(!tables.length) throw new Error('HTML içinde tablo bulunamadı.');
+        const wb = XLSX.utils.book_new();
+        tables.forEach((t,i)=>{ const ws=XLSX.utils.table_to_sheet(t); XLSX.utils.book_append_sheet(wb,ws,'Tablo'+(i+1)); });
+        item.wb = wb;
+      } else if(TEXT_EXT.includes(e)){
+        // csv / tsv / txt / prn : decode then let SheetJS sniff delimiter
+        const txt = decodeText(item.buf, enc);
+        item.wb = XLSX.read(txt, {type:'string', cellDates:true, raw:false});
+      } else {
+        // binary spreadsheet: xls / xlsx / xlsm / xlsb / ods / dbf
+        const opts = {type:'array', cellDates:true, raw:false};
+        const cp = codepageFor(enc); if(cp) opts.codepage = cp;
+        item.wb = XLSX.read(new Uint8Array(item.buf), opts);
+      }
+      item.sheetNames = item.wb.SheetNames.slice();
+    } catch(err){
+      item.error = err.message || String(err);
+      item.wb = null; item.sheetNames = [];
+    }
+  }
+
+  // ---- UI: file list ----
+  function renderFiles(){
+    filesUl.innerHTML='';
+    items.forEach((it,i)=>{
+      const li=document.createElement('li');
+      if(i===activeIdx) li.className='active';
+      const nm=document.createElement('span'); nm.className='nm'; nm.textContent=it.file.name; li.appendChild(nm);
+      const meta=document.createElement('span'); meta.className='meta';
+      meta.textContent = it.error ? 'hata' : (it.sheetNames.length+' sayfa · '+fmtSize(it.file.size));
+      li.appendChild(meta);
+      if(it.error){
+        const st=document.createElement('span'); st.className='state'; st.style.color='var(--bad)'; st.textContent='okunamadı'; li.appendChild(st);
+      } else {
+        const b=document.createElement('button'); b.className='sel'; b.textContent='önizle';
+        b.onclick=()=>{ activeIdx=i; renderFiles(); renderPreview(); }; li.appendChild(b);
+      }
+      if(it.outUrl){
+        const a=document.createElement('a'); a.className='dl'; a.href=it.outUrl; a.download=it.outName; a.textContent='↓ '+it.outName; li.appendChild(a);
+      }
+      const x=document.createElement('button'); x.className='x'; x.title='Kaldır'; x.textContent='×';
+      x.onclick=()=>{ if(it.outUrl)URL.revokeObjectURL(it.outUrl); items.splice(i,1); if(activeIdx>=items.length)activeIdx=Math.max(0,items.length-1); refresh(); };
+      li.appendChild(x);
+      filesUl.appendChild(li);
+    });
+  }
+
+  function populateSheetSelect(){
+    const it=items[activeIdx];
+    sheetSel.innerHTML='';
+    if(!it||!it.sheetNames||!it.sheetNames.length){ return; }
+    it.sheetNames.forEach((n,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=n; sheetSel.appendChild(o); });
+  }
+
+  function updateFieldVisibility(){
+    const t=targetSel.value;
+    delimField.style.display = (t==='csv') ? '' : 'none';
+    // sheet picker only meaningful for single-table outputs with multi-sheet input
+    const it=items[activeIdx];
+    const multi = it && it.sheetNames && it.sheetNames.length>1;
+    sheetField.style.display = (SINGLE_TABLE.includes(t) && multi) ? '' : 'none';
+  }
+
+  // ---- Preview active file ----
+  function renderPreview(){
+    const it=items[activeIdx];
+    if(!it){ hide(previewCard); return; }
+    prevFile.textContent = '· '+it.file.name;
+    if(it.error){
+      prevBox.innerHTML=''; prevNote.innerHTML='<span style="color:var(--bad)">Okunamadı: '+escapeHtml(it.error)+'</span>';
+      show(previewCard); return;
+    }
+    const si = (SINGLE_TABLE.includes(targetSel.value) && sheetSel.options.length) ? (parseInt(sheetSel.value)||0) : 0;
+    const ws = it.wb.Sheets[it.wb.SheetNames[si]];
+    const aoa = XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
+    const maxR=12, maxC=12;
+    let html='<table class="prev"><tbody>';
+    const rows=aoa.slice(0,maxR);
+    if(!rows.length){ html+='<tr><td>(boş)</td></tr>'; }
+    rows.forEach((r,ri)=>{
+      html+='<tr>';
+      const cells=r.slice(0,maxC);
+      for(let c=0;c<cells.length;c++){
+        const v=cells[c]==null?'':String(cells[c]);
+        html+= ri===0 ? '<th>'+escapeHtml(v)+'</th>' : '<td>'+escapeHtml(v)+'</td>';
+      }
+      html+='</tr>';
+    });
+    html+='</tbody></table>';
+    prevBox.innerHTML=html;
+    const totalR=aoa.length, totalC=aoa.reduce((m,r)=>Math.max(m,r.length),0);
+    let note=totalR+' satır × '+totalC+' sütun (ilk '+Math.min(maxR,totalR)+' satır gösteriliyor).';
+    note+=' Türkçe harfler doğru görünmüyorsa 2. adımda kaynak kodlamayı değiştirin.';
+    prevNote.textContent=note;
+    show(previewCard);
+  }
+  function escapeHtml(s){ return s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+  // ---- Build output for one file ----
+  function buildOutput(it){
+    const t=targetSel.value;
+    const base=it.file.name.replace(/\.[^.]+$/,'');
+    let blob, outName;
+    if(t==='xlsx'||t==='xls'||t==='ods'){
+      const bookType = t==='xls'?'biff8':t;
+      const arr = XLSX.write(it.wb,{type:'array',bookType:bookType});
+      const mime = t==='xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                 : t==='ods'  ? 'application/vnd.oasis.opendocument.spreadsheet'
+                              : 'application/vnd.ms-excel';
+      blob=new Blob([arr],{type:mime}); outName=base+'.'+t;
+    } else {
+      // single-table text formats -> selected sheet
+      const si=(sheetSel.options.length)?(parseInt(sheetSel.value)||0):0;
+      const ws=it.wb.Sheets[it.wb.SheetNames[si]];
+      if(t==='csv'){
+        const csv=XLSX.utils.sheet_to_csv(ws,{FS:delimSel.value,blankrows:false});
+        blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}); outName=base+'.csv';
+      } else if(t==='tsv'){
+        const tsv=XLSX.utils.sheet_to_csv(ws,{FS:'\t',blankrows:false});
+        blob=new Blob(['\uFEFF'+tsv],{type:'text/tab-separated-values;charset=utf-8'}); outName=base+'.tsv';
+      } else if(t==='json'){
+        const data=XLSX.utils.sheet_to_json(ws,{raw:false,defval:null});
+        blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json;charset=utf-8'}); outName=base+'.json';
+      } else if(t==='html'){
+        const inner=XLSX.utils.sheet_to_html(ws);
+        const full='<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>'+escapeHtml(base)+'</title></head><body>'+inner+'</body></html>';
+        blob=new Blob([full],{type:'text/html;charset=utf-8'}); outName=base+'.html';
+      }
+    }
+    if(it.outUrl) URL.revokeObjectURL(it.outUrl);
+    it.outUrl=URL.createObjectURL(blob); it.outName=outName;
+  }
+
+  // ---- Convert all ----
+  function convertAll(){
+    const ok=items.filter(it=>!it.error);
+    if(!ok.length){ setMsg('Dönüştürülecek geçerli dosya yok.','err'); return; }
+    let done=0;
+    try{
+      ok.forEach(it=>{ buildOutput(it); done++; });
+    }catch(err){ setMsg('Dönüştürme hatası: '+(err.message||err),'err'); return; }
+    renderFiles();
+    // auto-download each
+    ok.forEach(it=>{ const a=document.createElement('a'); a.href=it.outUrl; a.download=it.outName;
+      document.body.appendChild(a); a.click(); a.remove(); });
+    const skipped=items.length-ok.length;
+    setMsg(done+' dosya .'+targetSel.value+' olarak indirildi'+(skipped?(' · '+skipped+' dosya atlandı (okunamadı)'):'')+'. İndirme başlamazsa listedeki ↓ düğmesini kullanın.','ok');
+  }
+
+  // ---- Load files ----
+  function addFiles(fileList){
+    const arr=Array.from(fileList);
+    let pending=arr.length;
+    if(!pending) return;
+    arr.forEach(file=>{
+      const it={file,ext:ext(file.name),buf:null,wb:null,sheetNames:[],error:null,outUrl:null,outName:null};
+      const r=new FileReader();
+      r.onload=()=>{ it.buf=r.result; parse(it); items.push(it); if(--pending===0) refresh(); };
+      r.onerror=()=>{ it.error='Dosya okunamadı.'; items.push(it); if(--pending===0) refresh(); };
+      r.readAsArrayBuffer(file);
+    });
+  }
+
+  function reparseAll(){ items.forEach(it=>{ if(it.buf) parse(it); if(it.outUrl){URL.revokeObjectURL(it.outUrl);it.outUrl=null;} }); }
+
+  function refresh(){
+    clearMsg();
+    if(!items.length){ hide(settingsCard);hide(previewCard);hide(convertCard);renderFiles();return; }
+    show(settingsCard);show(convertCard);
+    if(activeIdx>=items.length) activeIdx=0;
+    populateSheetSelect();
+    updateFieldVisibility();
+    renderFiles();
+    renderPreview();
+  }
+
+  // ---- Events ----
+  drop.onclick=()=>fileInput.click();
+  drop.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();fileInput.click();} };
+  fileInput.onchange=()=>{ addFiles(fileInput.files); fileInput.value=''; };
+  ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+  ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+  drop.addEventListener('drop',e=>{ if(e.dataTransfer&&e.dataTransfer.files) addFiles(e.dataTransfer.files); });
+
+  encSel.onchange=()=>{ reparseAll(); refresh(); };
+  targetSel.onchange=()=>{ updateFieldVisibility(); renderPreview(); clearMsg(); };
+  sheetSel.onchange=()=>{ renderPreview(); };
+  convertBtn.onclick=convertAll;
+  clearBtn.onclick=()=>{ items.forEach(it=>it.outUrl&&URL.revokeObjectURL(it.outUrl)); items=[]; activeIdx=0; refresh(); };
+
+  // guard: library present?
+  window.addEventListener('load',()=>{ if(typeof XLSX==='undefined'){
+    setMsg('Dönüştürme kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edip sayfayı yenileyin.','err'); show(convertCard);
+  }});
+})();
+</script>
+</body>
+</html>
